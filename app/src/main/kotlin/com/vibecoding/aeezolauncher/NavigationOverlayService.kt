@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -38,10 +39,14 @@ class NavigationOverlayService : Service() {
     private var startMenuView: View? = null
     private var isStartMenuOpen = false
     private var isCollapsed = false
-    private var currentOverscanLeft = -1
+    private var isPortraitBar = false
+    private var currentOverscanSpec = ""
     @Volatile private var watchdogRunning = false
 
     private val handler = Handler(Looper.getMainLooper())
+
+    private fun isPortraitNow(): Boolean =
+        resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     private fun applyOverlayVisibility(visible: Boolean) {
         handler.post {
@@ -52,7 +57,8 @@ class NavigationOverlayService : Service() {
             if (taskbarView?.visibility != targetVis) {
                 taskbarView?.visibility = targetVis
             }
-            setLeftOverscan(if (visible) (if (isCollapsed) dp(14) else dp(54)) else 0)
+            val barPx = if (visible) (if (isCollapsed) dp(14) else dp(54)) else 0
+            setEdgeOverscan(barPx)
         }
     }
 
@@ -88,20 +94,34 @@ class NavigationOverlayService : Service() {
         }
     }
 
-    private fun setLeftOverscan(leftPx: Int) {
-        if (leftPx == currentOverscanLeft) return
-        currentOverscanLeft = leftPx
+    private fun setEdgeOverscan(barPx: Int) {
+        val portrait = isPortraitBar
+        val spec = if (barPx <= 0) {
+            "0,0,0,0"
+        } else if (portrait) {
+            "0,0,0,$barPx"
+        } else {
+            "$barPx,0,0,0"
+        }
+        if (spec == currentOverscanSpec) return
+        currentOverscanSpec = spec
         handler.post {
             taskbarView?.let { v ->
                 val p = v.layoutParams as? WindowManager.LayoutParams ?: return@let
-                p.x = -leftPx
+                if (portrait) {
+                    p.x = 0
+                    p.y = -barPx
+                } else {
+                    p.x = -barPx
+                    p.y = 0
+                }
                 runCatching { windowManager.updateViewLayout(v, p) }
             }
         }
         Thread {
             runCatching {
                 Runtime.getRuntime()
-                    .exec(arrayOf("/system/xbin/su", "0", "wm", "overscan", "$leftPx,0,0,0"))
+                    .exec(arrayOf("/system/xbin/su", "0", "wm", "overscan", spec))
                     .waitFor()
             }
         }.start()
@@ -144,25 +164,47 @@ class NavigationOverlayService : Service() {
         taskbarView = null
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val nowPortrait = newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
+        if (nowPortrait != isPortraitBar) {
+            val wasVisible = taskbarView?.visibility == View.VISIBLE
+            removeStartMenu()
+            taskbarView?.let { runCatching { windowManager.removeView(it) } }
+            taskbarView = null
+            currentOverscanSpec = ""
+            createTaskbar()
+            if (!wasVisible) {
+                applyOverlayVisibility(false)
+            }
+        }
+    }
+
     private fun createTaskbar() {
+        val portrait = isPortraitNow()
+        isPortraitBar = portrait
+        val barOrient = if (portrait) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val barGrav = if (portrait) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
+
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            orientation = barOrient
+            gravity = barGrav
             background = createCardDrawable("#E60F172A", "#334155", dp(8), false)
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            if (portrait) setPadding(dp(8), dp(4), dp(8), dp(4))
+            else setPadding(dp(4), dp(8), dp(4), dp(8))
         }
 
         // --- EXPANDED TASKBAR CONTENT ---
         val expandedContent = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            orientation = barOrient
+            gravity = barGrav
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
             )
         }
 
-        // 1. Windows Start Button (Top)
+        // 1. Start Button
         val startBtn = TextView(this).apply {
             text = "⊞"
             textSize = 24f
@@ -172,7 +214,7 @@ class NavigationOverlayService : Service() {
             background = createRoundButtonDrawable("#0284C7", "#0369A1", dp(8))
             val size = dp(42)
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                bottomMargin = dp(14)
+                if (portrait) rightMargin = dp(14) else bottomMargin = dp(14)
             }
             isClickable = true
             setOnClickListener { toggleStartMenu() }
@@ -214,18 +256,22 @@ class NavigationOverlayService : Service() {
         }
         expandedContent.addView(settingsBtn)
 
-        // Spacer to push collapse toggle to bottom
+        // Spacer to push collapse toggle to the far end
         val spacer = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
+            layoutParams = if (portrait) {
+                LinearLayout.LayoutParams(0, 1, 1f)
+            } else {
+                LinearLayout.LayoutParams(1, 0, 1f)
+            }
         }
         expandedContent.addView(spacer)
 
-        // 6. Collapse Button (◀ to collapse)
-        val collapseBtn = createNavIcon("◀", "#0F172A", "#64748B") {
+        // 6. Collapse Button (◀ on left bar, ▼ on bottom bar)
+        val collapseBtn = createNavIcon(if (portrait) "▼" else "◀", "#0F172A", "#64748B") {
             toggleCollapse(root, expandedContent)
         }
         collapseBtn.layoutParams = LinearLayout.LayoutParams(dp(36), dp(30)).apply {
-            bottomMargin = dp(4)
+            if (portrait) rightMargin = dp(4) else bottomMargin = dp(4)
         }
         expandedContent.addView(collapseBtn)
 
@@ -239,22 +285,22 @@ class NavigationOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
         val params = WindowManager.LayoutParams(
-            dp(54),
-            WindowManager.LayoutParams.MATCH_PARENT,
+            if (portrait) WindowManager.LayoutParams.MATCH_PARENT else dp(54),
+            if (portrait) dp(54) else WindowManager.LayoutParams.MATCH_PARENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.START or Gravity.TOP
+            gravity = if (portrait) (Gravity.BOTTOM or Gravity.START) else (Gravity.START or Gravity.TOP)
             x = 0
             y = 0
         }
 
         taskbarView = root
         runCatching { windowManager.addView(root, params) }
-        setLeftOverscan(dp(54))
+        setEdgeOverscan(dp(54))
     }
 
     private fun toggleCollapse(root: LinearLayout, expandedContent: LinearLayout) {
@@ -262,20 +308,21 @@ class NavigationOverlayService : Service() {
         closeStartMenu()
 
         val params = root.layoutParams as WindowManager.LayoutParams
+        val barSize = if (isCollapsed) dp(14) else dp(54)
         if (isCollapsed) {
             expandedContent.visibility = View.GONE
-            params.width = dp(14)
+            if (isPortraitBar) params.height = barSize else params.width = barSize
             root.background = createCardDrawable("#CC0284C7", "#0369A1", dp(6), false)
             root.setOnClickListener {
                 toggleCollapse(root, expandedContent)
             }
-            setLeftOverscan(dp(14))
+            setEdgeOverscan(barSize)
         } else {
             expandedContent.visibility = View.VISIBLE
-            params.width = dp(52)
+            if (isPortraitBar) params.height = barSize else params.width = barSize
             root.background = createCardDrawable("#E60F172A", "#334155", dp(8), false)
             root.setOnClickListener(null)
-            setLeftOverscan(dp(54))
+            setEdgeOverscan(barSize)
         }
         windowManager.updateViewLayout(root, params)
     }
@@ -295,7 +342,7 @@ class NavigationOverlayService : Service() {
             background = createRoundButtonDrawable(bgColor, "#334155", dp(8))
             val size = dp(40)
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                bottomMargin = dp(10)
+                if (isPortraitBar) rightMargin = dp(10) else bottomMargin = dp(10)
             }
             isClickable = true
             setOnClickListener { onClick() }
@@ -629,7 +676,7 @@ class NavigationOverlayService : Service() {
                 val isFullscreenApp =
                     pkg == "com.vibecoding.frameviewer" || pkg == "org.vibe.irix"
                 taskbarView?.visibility = if (isFullscreenApp) View.GONE else View.VISIBLE
-                setLeftOverscan(if (isFullscreenApp) 0 else (if (isCollapsed) dp(14) else dp(54)))
+                setEdgeOverscan(if (isFullscreenApp) 0 else (if (isCollapsed) dp(14) else dp(54)))
                 val intent = Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_LAUNCHER)
                     component = ComponentName(pkg, cls)

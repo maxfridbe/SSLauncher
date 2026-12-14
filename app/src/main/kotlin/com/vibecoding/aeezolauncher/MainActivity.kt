@@ -175,14 +175,76 @@ class MainActivity : Activity() {
         loadApps()
     }
 
+    private fun resolveDisplayName(): String {
+        val pref = getSharedPreferences("sslauncher_prefs", Context.MODE_PRIVATE)
+            .getString("display_name", "")?.trim().orEmpty()
+        if (pref.isNotEmpty()) return pref
+
+        val fileName = runCatching {
+            java.io.File("/sdcard/BootThemes/device_name.txt").readText().trim()
+        }.getOrDefault("")
+        if (fileName.isNotEmpty()) return fileName
+
+        val sysDevice = runCatching {
+            Settings.Global.getString(contentResolver, "device_name")?.trim().orEmpty()
+        }.getOrDefault("")
+        if (sysDevice.isNotEmpty()) return sysDevice
+
+        val btName = runCatching {
+            Settings.Secure.getString(contentResolver, "bluetooth_name")?.trim().orEmpty()
+        }.getOrDefault("")
+        if (btName.isNotEmpty()) return btName
+
+        val hostName = runCatching {
+            val proc = Runtime.getRuntime().exec(arrayOf("getprop", "net.hostname"))
+            proc.inputStream.bufferedReader().readText().trim()
+        }.getOrDefault("")
+        if (hostName.isNotEmpty() && !hostName.startsWith("android-")) return hostName
+
+        return "SSLauncher"
+    }
+
+    private fun showLauncherSettingsDialog() {
+        val input = android.widget.EditText(this).apply {
+            setText(resolveDisplayName())
+            hint = "Display Name (e.g. Living Room Frame)"
+            setSingleLine(true)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("SSLauncher Display Name")
+            .setMessage("Set a custom display name, or leave blank to use the device / mDNS hostname.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val entered = input.text.toString().trim()
+                getSharedPreferences("sslauncher_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("display_name", entered)
+                    .apply()
+                runCatching {
+                    val f = java.io.File("/sdcard/BootThemes/device_name.txt")
+                    if (f.parentFile?.exists() == true) {
+                        if (entered.isNotEmpty()) f.writeText("$entered\n") else f.delete()
+                    }
+                }
+                applyActiveBootTheme()
+            }
+            .setNeutralButton("Reset") { _, _ ->
+                getSharedPreferences("sslauncher_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .remove("display_name")
+                    .apply()
+                applyActiveBootTheme()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun applyActiveBootTheme() {
         val theme = runCatching {
             java.io.File("/sdcard/BootThemes/active_theme.txt").readText().trim().lowercase()
         }.getOrDefault("")
-        val deviceName = runCatching {
-            java.io.File("/sdcard/BootThemes/device_name.txt").readText().trim()
-        }.getOrDefault("")
-        brandTitleView.text = if (deviceName.isNotEmpty()) deviceName else "SSLauncher"
+        brandTitleView.text = resolveDisplayName()
 
         val candidates = buildList {
             if (theme.isNotEmpty()) {
@@ -237,6 +299,8 @@ class MainActivity : Activity() {
                 textSize = 26f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#F8FAFC"))
+                isClickable = true
+                setOnClickListener { showLauncherSettingsDialog() }
             }
             brandTitleView = brandText
             val socText = TextView(this@MainActivity).apply {
@@ -314,6 +378,9 @@ class MainActivity : Activity() {
             })
             addView(createActionButton("🔊 Sound", "#7C3AED") {
                 startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+            })
+            addView(createActionButton("✎ Name", "#0F766E") {
+                showLauncherSettingsDialog()
             })
             addView(createActionButton("🔄 Refresh", "#334155") {
                 loadApps()
