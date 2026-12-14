@@ -5,9 +5,11 @@
 [![Install with Obtainium](https://img.shields.io/badge/Install%20with-Obtainium-6c47ff?style=for-the-badge&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/maxfridbe/SSLauncher)
 [![Latest Release](https://img.shields.io/github/v/release/maxfridbe/SSLauncher?style=for-the-badge&color=0284c7)](https://github.com/maxfridbe/SSLauncher/releases/latest)
 
+![SSLauncher Home Screen](docs/screenshots/landscape.png)
+
 ## Features
-- **Minimal Landscape Home Screen**: Clean app grid, 12-hour clock, connected Wi-Fi SSID, RAM & storage readout, and quick Settings/Wi-Fi/Reboot controls.
-- **Persistent Left Navigation Taskbar**: Floating collapsible left bar with Start Menu, Back, Home, Volume `+` / `−`, and Settings — ideal for buttonless picture frames and wall displays.
+- **Minimal Home Screen**: Clean app grid, 12-hour clock, connected Wi-Fi SSID, RAM & storage readout, custom Display Name (`✎ Name` or auto-detected from device/mDNS hostname), and quick Settings/Wi-Fi/Display/Sound controls.
+- **Orientation-Aware Navigation Taskbar**: Floating collapsible bar with Start Menu, Back, Home, Volume `+` / `−`, and Settings — docks on the **left** in landscape and flips to the **bottom** in portrait.
 - **Automatic Fullscreen App Hiding**: Automatically hides the taskbar (and clears `wm overscan`) whenever fullscreen kiosk apps (such as [PictureFrame](https://github.com/maxfridbe/PictureFrame) or [Vibe IRIX](https://github.com/maxfridbe/vibe_irix)) are in the foreground, and restores it for normal apps.
 - **Auto-Launch on Boot**: Starts the taskbar overlay and optionally launches PictureFrame automatically on `BOOT_COMPLETED`.
 - **Optional External Branding (`/sdcard/BootThemes/`)**:
