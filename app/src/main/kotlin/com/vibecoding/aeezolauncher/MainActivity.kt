@@ -538,7 +538,7 @@ class MainActivity : Activity() {
             }
         }.getOrDefault("Disconnected")
 
-        statsTextView.text = "Wi-Fi: $wifiSsid  •  RAM: ${availMemMb}M / ${totalMemMb}M  •  Storage: ${availStorageMb / 1024}G free"
+        statsTextView.text = "Wi-Fi: $wifiSsid  •  RAM: ${availMemMb}M free / ${totalMemMb}M  •  Storage: ${availStorageMb / 1024}G free"
     }
 
     private fun createCardDrawable(bgColor: String, borderColor: String, radius: Int): GradientDrawable {
