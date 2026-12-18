@@ -653,9 +653,14 @@ class NavigationOverlayService : Service() {
             isClickable = true
 
             val gridParam = GridLayout.LayoutParams().apply {
-                width = 0
                 height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    width = 0
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f)
+                } else {
+                    width = dp(104)
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1)
+                }
                 setMargins(dp(4), dp(4), dp(4), dp(4))
             }
             layoutParams = gridParam

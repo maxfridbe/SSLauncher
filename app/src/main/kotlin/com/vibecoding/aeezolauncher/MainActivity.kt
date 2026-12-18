@@ -447,9 +447,16 @@ class MainActivity : Activity() {
             isClickable = true
 
             val gridParam = GridLayout.LayoutParams().apply {
-                width = 0
                 height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    width = 0
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f)
+                } else {
+                    val cols = appGridLayout.columnCount.coerceAtLeast(1)
+                    width = ((resources.displayMetrics.widthPixels - dp(64)) / cols - dp(12))
+                        .coerceAtLeast(dp(96))
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1)
+                }
                 setMargins(dp(6), dp(6), dp(6), dp(6))
             }
             layoutParams = gridParam
