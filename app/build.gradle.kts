@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.vibecoding.frame159klauncher"
-        minSdk = 21
+        minSdk = 19
         targetSdk = 23
 
         versionCode = (findProperty("appVersionCode") as String?)?.toInt() ?: 1

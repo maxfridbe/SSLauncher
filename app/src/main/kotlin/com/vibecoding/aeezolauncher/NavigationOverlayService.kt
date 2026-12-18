@@ -434,7 +434,9 @@ class NavigationOverlayService : Service() {
                 textSize = 18f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#F8FAFC"))
-                letterSpacing = 0.05f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    letterSpacing = 0.05f
+                }
             }
             val sub = TextView(this@NavigationOverlayService).apply {
                 text = "RK3326 • 1920×1080"
@@ -467,7 +469,9 @@ class NavigationOverlayService : Service() {
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#64748B"))
-                letterSpacing = 0.08f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    letterSpacing = 0.08f
+                }
                 setPadding(0, 0, 0, dp(6))
             }
             addView(pinnedTitle)
@@ -509,7 +513,9 @@ class NavigationOverlayService : Service() {
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#64748B"))
-                letterSpacing = 0.08f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    letterSpacing = 0.08f
+                }
                 setPadding(0, 0, 0, dp(6))
             }
             addView(appsHeader)
