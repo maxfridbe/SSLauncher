@@ -219,10 +219,12 @@ class NavigationOverlayService : Service() {
             )
         }
 
+        val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
+
         // 1. Start Button
         val startBtn = TextView(this).apply {
-            text = "⊞"
-            textSize = 24f
+            text = if (legacy) "MENU" else "⊞"
+            textSize = if (legacy) 11f else 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -236,39 +238,42 @@ class NavigationOverlayService : Service() {
         }
         expandedContent.addView(startBtn)
 
-        // 2. Back Button (◀)
-        val backBtn = createNavIcon("◀", "#1E293B", "#38BDF8") {
+        // 2. Back Button
+        val backBtn = createNavIcon(if (legacy) "BACK" else "◀", "#1E293B", "#38BDF8") {
             triggerBackKey()
         }
+        if (legacy) backBtn.textSize = 11f
         expandedContent.addView(backBtn)
 
-        // 3. Home Button (⌂)
-        val homeBtn = createNavIcon("⌂", "#1E293B", "#4ADE80") {
+        // 3. Home Button
+        val homeBtn = createNavIcon(if (legacy) "HOME" else "⌂", "#1E293B", "#4ADE80") {
             goToHome()
         }
+        if (legacy) homeBtn.textSize = 11f
         expandedContent.addView(homeBtn)
 
         // 4. Volume Up (+) & Volume Down (-) Buttons
-        val volUpBtn = createNavIcon("🔊+", "#1E293B", "#FACC15") {
+        val volUpBtn = createNavIcon(if (legacy) "V+" else "🔊+", "#1E293B", "#FACC15") {
             stepVolume(AudioManager.ADJUST_RAISE)
         }
         volUpBtn.textSize = 14f
         expandedContent.addView(volUpBtn)
 
-        val volDownBtn = createNavIcon("🔉-", "#1E293B", "#FACC15") {
+        val volDownBtn = createNavIcon(if (legacy) "V-" else "🔉-", "#1E293B", "#FACC15") {
             stepVolume(AudioManager.ADJUST_LOWER)
         }
         volDownBtn.textSize = 14f
         expandedContent.addView(volDownBtn)
 
-        // 5. Settings Button (⚙)
-        val settingsBtn = createNavIcon("⚙", "#1E293B", "#94A3B8") {
+        // 5. Settings Button
+        val settingsBtn = createNavIcon(if (legacy) "SET" else "⚙", "#1E293B", "#94A3B8") {
             closeStartMenu()
             val intent = Intent(Settings.ACTION_SETTINGS).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             startActivity(intent)
         }
+        if (legacy) settingsBtn.textSize = 11f
         expandedContent.addView(settingsBtn)
 
         // Spacer to push collapse toggle to the far end
@@ -281,10 +286,19 @@ class NavigationOverlayService : Service() {
         }
         expandedContent.addView(spacer)
 
-        // 6. Collapse Button (◀ on left bar, ▼ on bottom bar)
-        val collapseBtn = createNavIcon(if (portrait) "▼" else "◀", "#0F172A", "#64748B") {
+        // 6. Collapse Button
+        val collapseBtn = createNavIcon(
+            if (legacy) {
+                if (portrait) "v" else "<<"
+            } else {
+                if (portrait) "▼" else "◀"
+            },
+            "#0F172A",
+            "#64748B"
+        ) {
             toggleCollapse(root, expandedContent)
         }
+        if (legacy) collapseBtn.textSize = 12f
         collapseBtn.layoutParams = LinearLayout.LayoutParams(dp(36), dp(30)).apply {
             if (portrait) rightMargin = dp(4) else bottomMargin = dp(4)
         }
@@ -453,8 +467,9 @@ class NavigationOverlayService : Service() {
                     letterSpacing = 0.05f
                 }
             }
+            val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
             val sub = TextView(this@NavigationOverlayService).apply {
-                text = "RK3326 • 1920×1080"
+                text = "${Build.MODEL} • ${resources.displayMetrics.widthPixels}×${resources.displayMetrics.heightPixels}"
                 textSize = 12f
                 setTextColor(Color.parseColor("#94A3B8"))
             }
@@ -462,9 +477,9 @@ class NavigationOverlayService : Service() {
             titleLayout.addView(sub)
             header.addView(titleLayout)
 
-            // Close (✕) button
+            // Close button
             val closeBtn = TextView(this@NavigationOverlayService).apply {
-                text = "✕"
+                text = if (legacy) "X" else "✕"
                 textSize = 16f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#94A3B8"))
@@ -501,18 +516,18 @@ class NavigationOverlayService : Service() {
                 }
             }
 
-            pinnedRow.addView(createPinnedItem("🌐 Firefox", "#2563EB") {
+            pinnedRow.addView(createPinnedItem(if (legacy) "Firefox" else "🌐 Firefox", "#2563EB") {
                 launchPackage("org.mozilla.firefox")
             })
-            pinnedRow.addView(createPinnedItem("⚙ Settings", "#0284C7") {
+            pinnedRow.addView(createPinnedItem(if (legacy) "Settings" else "⚙ Settings", "#0284C7") {
                 startActivity(Intent(Settings.ACTION_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
                 closeStartMenu()
             })
-            pinnedRow.addView(createPinnedItem("📶 Wi-Fi", "#0D9488") {
+            pinnedRow.addView(createPinnedItem(if (legacy) "Wi-Fi" else "📶 Wi-Fi", "#0D9488") {
                 startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
                 closeStartMenu()
             })
-            pinnedRow.addView(createPinnedItem("📁 Files", "#4F46E5") {
+            pinnedRow.addView(createPinnedItem(if (legacy) "Files" else "📁 Files", "#4F46E5") {
                 val intent = packageManager.getLaunchIntentForPackage("me.zhanghai.android.files")
                     ?: packageManager.getLaunchIntentForPackage("com.android.documentsui")
                     ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
@@ -569,7 +584,7 @@ class NavigationOverlayService : Service() {
             }
 
             val homeFooterBtn = TextView(this@NavigationOverlayService).apply {
-                text = "⌂ Home"
+                text = if (legacy) "Home" else "⌂ Home"
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
@@ -583,7 +598,7 @@ class NavigationOverlayService : Service() {
                 setOnClickListener { goToHome() }
             }
             val killBtn = TextView(this@NavigationOverlayService).apply {
-                text = "⏹ Kill App"
+                text = if (legacy) "Kill App" else "⏹ Kill App"
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#F59E0B"))
@@ -597,7 +612,7 @@ class NavigationOverlayService : Service() {
                 setOnClickListener { killActiveApp() }
             }
             val rebootBtn = TextView(this@NavigationOverlayService).apply {
-                text = "🔄 Reboot"
+                text = if (legacy) "Reboot" else "🔄 Reboot"
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#F87171"))

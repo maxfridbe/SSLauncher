@@ -364,28 +364,29 @@ class MainActivity : Activity() {
             )
             setPadding(0, 0, 0, dp(10))
 
-            addView(createActionButton("⚙ Settings", "#2563EB") {
+            val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
+            addView(createActionButton(if (legacy) "Settings" else "⚙ Settings", "#2563EB") {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
             })
-            addView(createActionButton("📶 Wi-Fi", "#0284C7") {
+            addView(createActionButton(if (legacy) "Wi-Fi" else "📶 Wi-Fi", "#0284C7") {
                 startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
             })
-            addView(createActionButton("🖥 Display", "#0D9488") {
+            addView(createActionButton(if (legacy) "Display" else "🖥 Display", "#0D9488") {
                 startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
             })
-            addView(createActionButton("📁 Files", "#4F46E5") {
+            addView(createActionButton(if (legacy) "Files" else "📁 Files", "#4F46E5") {
                 val intent = packageManager.getLaunchIntentForPackage("me.zhanghai.android.files")
                     ?: packageManager.getLaunchIntentForPackage("com.android.documentsui")
                     ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
                 runCatching { startActivity(intent) }
             })
-            addView(createActionButton("🔊 Sound", "#7C3AED") {
+            addView(createActionButton(if (legacy) "Sound" else "🔊 Sound", "#7C3AED") {
                 startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
             })
-            addView(createActionButton("✎ Name", "#0F766E") {
+            addView(createActionButton(if (legacy) "Name" else "✎ Name", "#0F766E") {
                 showLauncherSettingsDialog()
             })
-            addView(createActionButton("🔄 Refresh", "#334155") {
+            addView(createActionButton(if (legacy) "Refresh" else "🔄 Refresh", "#334155") {
                 loadApps()
                 Toast.makeText(this@MainActivity, "Apps refreshed", Toast.LENGTH_SHORT).show()
             })
