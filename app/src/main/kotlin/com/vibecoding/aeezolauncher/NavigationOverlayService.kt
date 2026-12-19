@@ -95,6 +95,21 @@ class NavigationOverlayService : Service() {
     }
 
     private fun setEdgeOverscan(barPx: Int) {
+        // Android 4.4 (KitKat) does not apply `wm overscan` insets to TYPE_PHONE overlays,
+        // so shifting `p.x = -barPx` pushes the bar completely off-screen at [-54, 0].
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            handler.post {
+                taskbarView?.let { v ->
+                    val p = v.layoutParams as? WindowManager.LayoutParams ?: return@let
+                    if (p.x != 0 || p.y != 0) {
+                        p.x = 0
+                        p.y = 0
+                        runCatching { windowManager.updateViewLayout(v, p) }
+                    }
+                }
+            }
+            return
+        }
         val portrait = isPortraitBar
         val spec = if (barPx <= 0) {
             "0,0,0,0"
