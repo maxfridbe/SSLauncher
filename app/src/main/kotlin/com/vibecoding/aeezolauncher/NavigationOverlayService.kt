@@ -840,15 +840,17 @@ class NavigationOverlayService : Service() {
 
                 if (!targetPkg.isNullOrEmpty() && targetPkg != packageName && targetPkg != "com.android.systemui") {
                     handler.post { goToHome() }
-                    runCatching { Thread.sleep(150) }
-                    runCatching {
-                        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                        am?.killBackgroundProcesses(targetPkg)
-                    }
                     runCatching {
                         Runtime.getRuntime().exec(arrayOf(
                             "/system/xbin/su", "0", "am", "force-stop", targetPkg
                         )).waitFor()
+                    }
+                    // Rootless fallback (some KitKat su binaries reject app UIDs): once the app
+                    // is backgrounded by HOME, killBackgroundProcesses can reap it.
+                    val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    for (delayMs in longArrayOf(700L, 1500L)) {
+                        runCatching { Thread.sleep(delayMs) }
+                        runCatching { am?.killBackgroundProcesses(targetPkg) }
                     }
                     handler.post {
                         Toast.makeText(this, "Closed $targetPkg", Toast.LENGTH_SHORT).show()
