@@ -1,5 +1,6 @@
 package com.vibecoding.aeezolauncher
 
+import android.app.ActivityManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -18,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -34,6 +36,15 @@ import java.util.Locale
 
 class NavigationOverlayService : Service() {
 
+    companion object {
+        @Volatile
+        private var activeInstance: NavigationOverlayService? = null
+
+        fun requestForegroundCheck() {
+            activeInstance?.triggerImmediateForegroundCheck()
+        }
+    }
+
     private lateinit var windowManager: WindowManager
     private var taskbarView: View? = null
     private var startMenuView: View? = null
@@ -41,12 +52,61 @@ class NavigationOverlayService : Service() {
     private var isCollapsed = false
     private var isPortraitBar = false
     private var currentOverscanSpec = ""
+    private var lastOutsideDismissMs = 0L
     @Volatile private var watchdogRunning = false
+    private val watchdogLock = Object()
 
     private val handler = Handler(Looper.getMainLooper())
 
     private fun isPortraitNow(): Boolean =
         resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    private fun overlayWindowType(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+        }
+    }
+
+    private fun triggerImmediateForegroundCheck() {
+        synchronized(watchdogLock) {
+            watchdogLock.notifyAll()
+        }
+    }
+
+    private fun isFullscreenPackage(pkgOrFocus: String): Boolean {
+        return pkgOrFocus.contains("com.vibecoding.frameviewer") ||
+            pkgOrFocus.contains("org.vibe.irix")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun detectForegroundPackage(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+            val tasks = runCatching { am.getRunningTasks(1) }.getOrNull()
+            return tasks?.firstOrNull()?.topActivity?.packageName
+        }
+        val proc = Runtime.getRuntime()
+            .exec(arrayOf("/system/xbin/su", "0", "dumpsys", "window", "windows"))
+        var focusLine = ""
+        try {
+            proc.inputStream.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    if (line.contains("mCurrentFocus=")) {
+                        focusLine = line
+                        break
+                    }
+                }
+            }
+        } finally {
+            runCatching { proc.destroy() }
+        }
+        if (focusLine.isEmpty() || focusLine.contains("mCurrentFocus=null")) return null
+        val match = Regex("""u0\s+([a-zA-Z0-9._]+)/""").find(focusLine)
+        return match?.groupValues?.get(1) ?: focusLine
+    }
 
     private fun applyOverlayVisibility(visible: Boolean) {
         handler.post {
@@ -65,28 +125,20 @@ class NavigationOverlayService : Service() {
     private fun startForegroundWatchdog() {
         if (watchdogRunning) return
         watchdogRunning = true
+        val pollMs = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) 500L else 1500L
         Thread {
             while (watchdogRunning) {
                 runCatching {
-                    val proc = Runtime.getRuntime()
-                        .exec(arrayOf("/system/xbin/su", "0", "dumpsys", "window", "windows"))
-                    var focusLine = ""
-                    proc.inputStream.bufferedReader().useLines { lines ->
-                        for (line in lines) {
-                            if (line.contains("mCurrentFocus=")) {
-                                focusLine = line
-                                break
-                            }
-                        }
-                    }
-                    proc.destroy()
-                    if (focusLine.isNotEmpty() && !focusLine.contains("mCurrentFocus=null")) {
-                        val isFullscreenApp = focusLine.contains("com.vibecoding.frameviewer") ||
-                            focusLine.contains("org.vibe.irix")
-                        applyOverlayVisibility(!isFullscreenApp)
+                    val fg = detectForegroundPackage()
+                    if (!fg.isNullOrEmpty()) {
+                        applyOverlayVisibility(!isFullscreenPackage(fg))
                     }
                 }
-                runCatching { Thread.sleep(2000) }
+                synchronized(watchdogLock) {
+                    if (watchdogRunning) {
+                        runCatching { watchdogLock.wait(pollMs) }
+                    }
+                }
             }
         }.apply {
             isDaemon = true
@@ -153,8 +205,9 @@ class NavigationOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        createTaskbar()
+        createTaskbar(startHidden = true)
         registerReceiver(
             visibilityReceiver,
             IntentFilter("com.vibecoding.frame159klauncher.SET_OVERLAY_VISIBLE")
@@ -164,15 +217,24 @@ class NavigationOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (taskbarView == null) {
-            createTaskbar()
+            createTaskbar(startHidden = true)
         }
         startForegroundWatchdog()
+        if (intent?.getBooleanExtra("start_hidden", false) == true) {
+            applyOverlayVisibility(false)
+        } else {
+            triggerImmediateForegroundCheck()
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         watchdogRunning = false
+        triggerImmediateForegroundCheck()
         runCatching { unregisterReceiver(visibilityReceiver) }
         removeStartMenu()
         taskbarView?.let { windowManager.removeView(it) }
@@ -188,14 +250,11 @@ class NavigationOverlayService : Service() {
             taskbarView?.let { runCatching { windowManager.removeView(it) } }
             taskbarView = null
             currentOverscanSpec = ""
-            createTaskbar()
-            if (!wasVisible) {
-                applyOverlayVisibility(false)
-            }
+            createTaskbar(startHidden = !wasVisible)
         }
     }
 
-    private fun createTaskbar() {
+    private fun createTaskbar(startHidden: Boolean = true) {
         val portrait = isPortraitNow()
         isPortraitBar = portrait
         val barOrient = if (portrait) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -307,12 +366,7 @@ class NavigationOverlayService : Service() {
         root.addView(expandedContent)
 
         // WindowManager LayoutParams for Taskbar
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
+        val overlayType = overlayWindowType()
         val params = WindowManager.LayoutParams(
             if (portrait) WindowManager.LayoutParams.MATCH_PARENT else dp(54),
             if (portrait) dp(54) else WindowManager.LayoutParams.MATCH_PARENT,
@@ -327,9 +381,10 @@ class NavigationOverlayService : Service() {
             y = 0
         }
 
+        root.visibility = if (startHidden) View.GONE else View.VISIBLE
         taskbarView = root
         runCatching { windowManager.addView(root, params) }
-        setEdgeOverscan(dp(54))
+        setEdgeOverscan(if (startHidden) 0 else (if (isCollapsed) dp(14) else dp(54)))
     }
 
     private fun toggleCollapse(root: LinearLayout, expandedContent: LinearLayout) {
@@ -382,6 +437,9 @@ class NavigationOverlayService : Service() {
         if (isStartMenuOpen) {
             closeStartMenu()
         } else {
+            if (SystemClock.uptimeMillis() - lastOutsideDismissMs < 300L) {
+                return
+            }
             openStartMenu()
         }
     }
@@ -390,29 +448,35 @@ class NavigationOverlayService : Service() {
         if (isStartMenuOpen) return
         isStartMenuOpen = true
 
-        val menuLayout = createStartMenuLayout()
+        val dm = resources.displayMetrics
+        val menuW = minOf(dp(520), dm.widthPixels - (if (isPortraitBar) dp(24) else dp(72))).coerceAtLeast(dp(280))
+        val menuH = minOf(dp(760), dm.heightPixels - (if (isPortraitBar) dp(76) else dp(24))).coerceAtLeast(dp(320))
 
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
+        val menuLayout = createStartMenuLayout(menuW)
+
+        val overlayType = overlayWindowType()
         val params = WindowManager.LayoutParams(
-            dp(520),
-            dp(820),
+            menuW,
+            menuH,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            x = dp(58) // Place directly right of the 54dp taskbar
-            y = 0
+            if (isPortraitBar) {
+                gravity = Gravity.BOTTOM or Gravity.START
+                x = dp(12)
+                y = dp(60)
+            } else {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                x = dp(58) // Place directly right of the 54dp taskbar
+                y = 0
+            }
         }
 
         menuLayout.setOnTouchListener { _, event ->
             if (event.action == android.view.MotionEvent.ACTION_OUTSIDE) {
+                lastOutsideDismissMs = SystemClock.uptimeMillis()
                 closeStartMenu()
                 true
             } else {
@@ -437,7 +501,7 @@ class NavigationOverlayService : Service() {
         startMenuView = null
     }
 
-    private fun createStartMenuLayout(): LinearLayout {
+    private fun createStartMenuLayout(menuW: Int): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = createCardDrawable("#F00F172A", "#38BDF8", dp(16), true)
@@ -567,7 +631,7 @@ class NavigationOverlayService : Service() {
                 )
             }
 
-            populateApps(grid)
+            populateApps(grid, menuW)
             scroll.addView(grid)
             addView(scroll)
 
@@ -653,7 +717,7 @@ class NavigationOverlayService : Service() {
         }
     }
 
-    private fun populateApps(grid: GridLayout) {
+    private fun populateApps(grid: GridLayout, menuW: Int) {
         val pm = packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -663,13 +727,14 @@ class NavigationOverlayService : Service() {
             .filter { it.activityInfo.packageName != packageName }
             .sortedBy { it.loadLabel(pm).toString().lowercase(Locale.getDefault()) }
 
+        val legacyTileWidth = ((menuW - dp(36)) / 4 - dp(8)).coerceAtLeast(dp(64))
         for (app in apps) {
-            val appCard = createAppItem(app, pm)
+            val appCard = createAppItem(app, pm, legacyTileWidth)
             grid.addView(appCard)
         }
     }
 
-    private fun createAppItem(app: ResolveInfo, pm: PackageManager): View {
+    private fun createAppItem(app: ResolveInfo, pm: PackageManager, legacyTileWidth: Int): View {
         val appName = app.loadLabel(pm).toString()
         val pkg = app.activityInfo.packageName
         val cls = app.activityInfo.name
@@ -688,7 +753,7 @@ class NavigationOverlayService : Service() {
                     width = 0
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f)
                 } else {
-                    width = dp(104)
+                    width = legacyTileWidth
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1)
                 }
                 setMargins(dp(4), dp(4), dp(4), dp(4))
@@ -741,6 +806,9 @@ class NavigationOverlayService : Service() {
 
     private fun triggerBackKey() {
         closeStartMenu()
+        if (NavAccessibilityService.performBack()) {
+            return
+        }
         Thread {
             runCatching {
                 Runtime.getRuntime().exec(arrayOf("/system/xbin/su", "0", "input", "keyevent", "4"))
@@ -754,43 +822,42 @@ class NavigationOverlayService : Service() {
             addCategory(Intent.CATEGORY_HOME)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
-        startActivity(intent)
+        runCatching { startActivity(intent) }.onFailure {
+            NavAccessibilityService.performHome()
+        }
     }
 
     private fun killActiveApp() {
         closeStartMenu()
         Thread {
             try {
-                // Get focused activity using dumpsys
-                val process = Runtime.getRuntime().exec(arrayOf(
-                    "/system/xbin/su", "0", "sh", "-c",
-                    "dumpsys activity activities | grep 'mFocusedActivity' | head -n 1"
-                ))
-                val output = process.inputStream.bufferedReader().readText()
-                // Typical line: mFocusedActivity: ActivityRecord{... u0 com.example.app/.MainActivity t...}
-                val regex = Regex("""u0\s+([a-zA-Z0-9._]+)/""")
-                val match = regex.find(output)
-                val targetPkg = match?.groupValues?.get(1)
+                val fg = detectForegroundPackage()
+                val targetPkg = if (!fg.isNullOrEmpty() && !fg.contains(" ") && !fg.contains("{")) {
+                    fg
+                } else {
+                    Regex("""u0\s+([a-zA-Z0-9._]+)/""").find(fg.orEmpty())?.groupValues?.get(1)
+                }
 
                 if (!targetPkg.isNullOrEmpty() && targetPkg != packageName && targetPkg != "com.android.systemui") {
-                    Runtime.getRuntime().exec(arrayOf(
-                        "/system/xbin/su", "0", "am", "force-stop", targetPkg
-                    )).waitFor()
-
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    handler.post { goToHome() }
+                    runCatching { Thread.sleep(150) }
+                    runCatching {
+                        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                        am?.killBackgroundProcesses(targetPkg)
+                    }
+                    runCatching {
+                        Runtime.getRuntime().exec(arrayOf(
+                            "/system/xbin/su", "0", "am", "force-stop", targetPkg
+                        )).waitFor()
+                    }
+                    handler.post {
                         Toast.makeText(this, "Closed $targetPkg", Toast.LENGTH_SHORT).show()
                     }
                 } else {
-                    // Fallback to sending back key
-                    Runtime.getRuntime().exec(arrayOf(
-                        "/system/xbin/su", "0", "input", "keyevent", "4"
-                    )).waitFor()
+                    handler.post { triggerBackKey() }
                 }
-            } catch (e: Exception) {
-                // Fallback
-                runCatching {
-                    Runtime.getRuntime().exec(arrayOf("/system/xbin/su", "0", "input", "keyevent", "4"))
-                }
+            } catch (_: Exception) {
+                handler.post { triggerBackKey() }
             }
         }.start()
     }

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var appGridLayout: GridLayout
+    private lateinit var rootLayoutView: LinearLayout
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
     private lateinit var statsTextView: TextView
@@ -88,12 +90,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             // Translucent slate veil so optional custom wallpaper shines through while text stays crisp
             setBackgroundColor(Color.parseColor("#880F141C"))
-            setPadding(dp(24), dp(20), dp(24), dp(20))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
+        rootLayoutView = rootLayout
+        applyTaskbarSafePadding()
 
         // Header: Brand, Specs, Stats, Clock
         val headerLayout = createHeader()
@@ -139,7 +142,7 @@ class MainActivity : Activity() {
         }
 
         appGridLayout = GridLayout(this).apply {
-            columnCount = 8 // 8 apps per row on 1920x1080 landscape
+            columnCount = if (isPortraitNow()) 4 else 8
             alignmentMode = GridLayout.ALIGN_BOUNDS
             useDefaultMargins = false
             layoutParams = LinearLayout.LayoutParams(
@@ -165,6 +168,24 @@ class MainActivity : Activity() {
 
         loadApps()
         startService(Intent(this, NavigationOverlayService::class.java))
+    }
+
+    private fun isPortraitNow(): Boolean =
+        resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    private fun applyTaskbarSafePadding() {
+        val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
+        val portrait = isPortraitNow()
+        val leftPad = if (legacy && !portrait) dp(68) else dp(24)
+        val bottomPad = if (legacy && portrait) dp(68) else dp(20)
+        rootLayoutView.setPadding(leftPad, dp(20), dp(24), bottomPad)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyTaskbarSafePadding()
+        appGridLayout.columnCount = if (isPortraitNow()) 4 else 8
+        loadApps()
     }
 
     override fun onResume() {
@@ -454,8 +475,9 @@ class MainActivity : Activity() {
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1, 1f)
                 } else {
                     val cols = appGridLayout.columnCount.coerceAtLeast(1)
-                    width = ((resources.displayMetrics.widthPixels - dp(64)) / cols - dp(12))
-                        .coerceAtLeast(dp(96))
+                    val horizPad = rootLayoutView.paddingLeft + rootLayoutView.paddingRight
+                    width = ((resources.displayMetrics.widthPixels - horizPad) / cols - dp(12))
+                        .coerceAtLeast(dp(84))
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1)
                 }
                 setMargins(dp(6), dp(6), dp(6), dp(6))

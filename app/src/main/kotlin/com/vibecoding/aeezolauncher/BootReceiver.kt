@@ -7,8 +7,14 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
-            val serviceIntent = Intent(context, NavigationOverlayService::class.java)
+            val serviceIntent = Intent(context, NavigationOverlayService::class.java).apply {
+                putExtra("start_hidden", true)
+            }
             context.startService(serviceIntent)
+            context.sendBroadcast(
+                Intent("com.vibecoding.frame159klauncher.SET_OVERLAY_VISIBLE")
+                    .putExtra("visible", false)
+            )
             try {
                 val pfIntent = Intent().apply {
                     setClassName(
@@ -19,7 +25,11 @@ class BootReceiver : BroadcastReceiver() {
                 }
                 context.startActivity(pfIntent)
             } catch (_: Exception) {
-                // PictureFrame not installed; stay on launcher.
+                // PictureFrame not installed; show taskbar on launcher.
+                context.sendBroadcast(
+                    Intent("com.vibecoding.frame159klauncher.SET_OVERLAY_VISIBLE")
+                        .putExtra("visible", true)
+                )
             }
         }
     }
