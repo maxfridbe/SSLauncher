@@ -439,32 +439,33 @@ class MainActivity : Activity() {
     private fun createActionsBar(): LinearLayout {
         val portrait = isPortraitNow()
         val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
-        val buttons = listOf(
-            Triple(if (legacy) "Settings" else "⚙ Settings", "#2563EB") {
+        val buttons: List<Triple<String, String, () -> Unit>> = listOf(
+            Triple(if (legacy) "Settings" else "⚙ Settings", "#2563EB", {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
-            },
-            Triple(if (legacy) "Wi-Fi" else "📶 Wi-Fi", "#0284C7") {
+            }),
+            Triple(if (legacy) "Wi-Fi" else "📶 Wi-Fi", "#0284C7", {
                 startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-            },
-            Triple(if (legacy) "Display" else "🖥 Display", "#0D9488") {
+            }),
+            Triple(if (legacy) "Display" else "🖥 Display", "#0D9488", {
                 startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-            },
-            Triple(if (legacy) "Files" else "📁 Files", "#4F46E5") {
+            }),
+            Triple(if (legacy) "Files" else "📁 Files", "#4F46E5", {
                 val intent = packageManager.getLaunchIntentForPackage("me.zhanghai.android.files")
                     ?: packageManager.getLaunchIntentForPackage("com.android.documentsui")
                     ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
                 runCatching { startActivity(intent) }
-            },
-            Triple(if (legacy) "Sound" else "🔊 Sound", "#7C3AED") {
+                Unit
+            }),
+            Triple(if (legacy) "Sound" else "🔊 Sound", "#7C3AED", {
                 startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
-            },
-            Triple(if (legacy) "Name" else "✎ Name", "#0F766E") {
+            }),
+            Triple(if (legacy) "Name" else "✎ Name", "#0F766E", {
                 showLauncherSettingsDialog()
-            },
-            Triple(if (legacy) "Refresh" else "🔄 Refresh", "#334155") {
+            }),
+            Triple(if (legacy) "Refresh" else "🔄 Refresh", "#334155", {
                 loadApps()
                 Toast.makeText(this@MainActivity, "Apps refreshed", Toast.LENGTH_SHORT).show()
-            },
+            }),
         )
 
         if (portrait) {
