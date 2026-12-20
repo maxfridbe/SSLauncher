@@ -204,6 +204,7 @@ class MainActivity : Activity() {
         rebuildActionsBar()
         applyActiveBootTheme()
         updateClockAndStats()
+        appGridLayout.removeAllViews()
         appGridLayout.columnCount = if (isPortraitNow()) 4 else 8
         loadApps()
     }
