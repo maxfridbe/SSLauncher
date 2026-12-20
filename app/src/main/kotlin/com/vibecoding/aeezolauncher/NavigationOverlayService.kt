@@ -147,9 +147,20 @@ class NavigationOverlayService : Service() {
     }
 
     private fun setEdgeOverscan(barPx: Int) {
-        // Android 4.4 (KitKat) does not apply `wm overscan` insets to TYPE_PHONE overlays,
-        // so shifting `p.x = -barPx` pushes the bar completely off-screen at [-54, 0].
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+        // Android 4.4 (KitKat) does not apply `wm overscan` insets to overlays, and on rotated
+        // portrait displays `wm overscan` acts in physical (unrotated) panel coordinates which
+        // leaves a stray black strip on the wrong edge and pushes the bottom bar off-screen.
+        // Only apply left-edge overscan on API >= 21 in unrotated landscape mode.
+        val portrait = isPortraitBar
+        val rotation = runCatching {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }.getOrDefault(android.view.Surface.ROTATION_0)
+        val useOverscan = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+            !portrait &&
+            rotation == android.view.Surface.ROTATION_0
+
+        if (!useOverscan) {
             handler.post {
                 taskbarView?.let { v ->
                     val p = v.layoutParams as? WindowManager.LayoutParams ?: return@let
@@ -160,28 +171,27 @@ class NavigationOverlayService : Service() {
                     }
                 }
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && currentOverscanSpec != "0,0,0,0") {
+                currentOverscanSpec = "0,0,0,0"
+                Thread {
+                    runCatching {
+                        Runtime.getRuntime()
+                            .exec(arrayOf("/system/xbin/su", "0", "wm", "overscan", "0,0,0,0"))
+                            .waitFor()
+                    }
+                }.start()
+            }
             return
         }
-        val portrait = isPortraitBar
-        val spec = if (barPx <= 0) {
-            "0,0,0,0"
-        } else if (portrait) {
-            "0,0,0,$barPx"
-        } else {
-            "$barPx,0,0,0"
-        }
+
+        val spec = if (barPx <= 0) "0,0,0,0" else "$barPx,0,0,0"
         if (spec == currentOverscanSpec) return
         currentOverscanSpec = spec
         handler.post {
             taskbarView?.let { v ->
                 val p = v.layoutParams as? WindowManager.LayoutParams ?: return@let
-                if (portrait) {
-                    p.x = 0
-                    p.y = -barPx
-                } else {
-                    p.x = -barPx
-                    p.y = 0
-                }
+                p.x = -barPx
+                p.y = 0
                 runCatching { windowManager.updateViewLayout(v, p) }
             }
         }

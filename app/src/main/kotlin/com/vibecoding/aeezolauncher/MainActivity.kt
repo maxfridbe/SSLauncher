@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var appGridLayout: GridLayout
     private lateinit var rootLayoutView: LinearLayout
+    private lateinit var headerContainer: LinearLayout
+    private lateinit var actionsContainer: LinearLayout
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
     private lateinit var statsTextView: TextView
@@ -98,13 +100,27 @@ class MainActivity : Activity() {
         rootLayoutView = rootLayout
         applyTaskbarSafePadding()
 
-        // Header: Brand, Specs, Stats, Clock
-        val headerLayout = createHeader()
-        rootLayout.addView(headerLayout)
+        // Header: Brand, Specs, Stats, Clock (rebuilt responsively on portrait/landscape)
+        headerContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        rebuildHeader()
+        rootLayout.addView(headerContainer)
 
-        // Quick Settings & Actions bar
-        val actionsLayout = createActionsBar()
-        rootLayout.addView(actionsLayout)
+        // Quick Settings & Actions bar (2 rows in portrait, 1 row in landscape)
+        actionsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        rebuildActionsBar()
+        rootLayout.addView(actionsContainer)
 
         // Section title
         val titleLayout = LinearLayout(this).apply {
@@ -177,13 +193,17 @@ class MainActivity : Activity() {
         val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
         val portrait = isPortraitNow()
         val leftPad = if (legacy && !portrait) dp(68) else dp(24)
-        val bottomPad = if (legacy && portrait) dp(68) else dp(20)
+        val bottomPad = if (portrait) dp(68) else dp(20)
         rootLayoutView.setPadding(leftPad, dp(20), dp(24), bottomPad)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyTaskbarSafePadding()
+        rebuildHeader()
+        rebuildActionsBar()
+        applyActiveBootTheme()
+        updateClockAndStats()
         appGridLayout.columnCount = if (isPortraitNow()) 4 else 8
         loadApps()
     }
@@ -303,7 +323,104 @@ class MainActivity : Activity() {
         // Home launcher stays on home screen
     }
 
+    private fun rebuildHeader() {
+        headerContainer.removeAllViews()
+        headerContainer.addView(createHeader())
+    }
+
+    private fun rebuildActionsBar() {
+        actionsContainer.removeAllViews()
+        actionsContainer.addView(createActionsBar())
+    }
+
     private fun createHeader(): LinearLayout {
+        val portrait = isPortraitNow()
+        val brandLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val brandText = TextView(this).apply {
+            text = "SSLauncher"
+            textSize = if (portrait) 24f else 26f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F8FAFC"))
+            maxLines = 1
+            isClickable = true
+            setOnClickListener { showLauncherSettingsDialog() }
+        }
+        brandTitleView = brandText
+        val socText = TextView(this).apply {
+            text = "${android.os.Build.MODEL} • Android ${android.os.Build.VERSION.RELEASE} • ${resources.displayMetrics.widthPixels}×${resources.displayMetrics.heightPixels}"
+            textSize = if (portrait) 12f else 14f
+            maxLines = 1
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        brandLayout.addView(brandText)
+        brandLayout.addView(socText)
+
+        statsTextView = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                if (portrait) LinearLayout.LayoutParams.MATCH_PARENT else LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                if (portrait) topMargin = dp(10)
+            }
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            gravity = if (portrait) Gravity.CENTER else Gravity.START
+            setTextColor(Color.parseColor("#E2E8F0"))
+            background = createCardDrawable("#1E293B", "#334155", dp(6))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+
+        val clockLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(12)
+            }
+        }
+        clockTextView = TextView(this).apply {
+            textSize = if (portrait) 22f else 26f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            setTextColor(Color.parseColor("#38BDF8"))
+        }
+        dateTextView = TextView(this).apply {
+            textSize = 12f
+            maxLines = 1
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        clockLayout.addView(clockTextView)
+        clockLayout.addView(dateTextView)
+
+        if (portrait) {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                setPadding(0, 0, 0, dp(12))
+
+                val topRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    addView(brandLayout)
+                    addView(clockLayout)
+                }
+                addView(topRow)
+                addView(statsTextView)
+            }
+        }
+
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -313,70 +430,79 @@ class MainActivity : Activity() {
             )
             setPadding(0, 0, 0, dp(12))
 
-            // Left: Device Brand & SoC
-            val brandLayout = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
-            }
-            val brandText = TextView(this@MainActivity).apply {
-                text = "SSLauncher"
-                textSize = 26f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#F8FAFC"))
-                isClickable = true
-                setOnClickListener { showLauncherSettingsDialog() }
-            }
-            brandTitleView = brandText
-            val socText = TextView(this@MainActivity).apply {
-                text = "${android.os.Build.MODEL} • Android ${android.os.Build.VERSION.RELEASE} • ${resources.displayMetrics.widthPixels}×${resources.displayMetrics.heightPixels}"
-                textSize = 14f
-                setTextColor(Color.parseColor("#94A3B8"))
-            }
-            brandLayout.addView(brandText)
-            brandLayout.addView(socText)
             addView(brandLayout)
-
-            // Middle: System Stats Pill
-            statsTextView = TextView(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                textSize = 12f
-                typeface = Typeface.MONOSPACE
-                setTextColor(Color.parseColor("#E2E8F0"))
-                background = createCardDrawable("#1E293B", "#334155", dp(6))
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-            }
             addView(statsTextView)
-
-            // Spacer
-            val spacer = View(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(16), 1)
-            }
-            addView(spacer)
-
-            // Right: Live Digital Clock & Date
-            val clockLayout = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.END
-            }
-            clockTextView = TextView(this@MainActivity).apply {
-                textSize = 26f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#38BDF8"))
-            }
-            dateTextView = TextView(this@MainActivity).apply {
-                textSize = 12f
-                setTextColor(Color.parseColor("#94A3B8"))
-            }
-            clockLayout.addView(clockTextView)
-            clockLayout.addView(dateTextView)
             addView(clockLayout)
         }
     }
 
     private fun createActionsBar(): LinearLayout {
+        val portrait = isPortraitNow()
+        val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
+        val buttons = listOf(
+            Triple(if (legacy) "Settings" else "⚙ Settings", "#2563EB") {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            },
+            Triple(if (legacy) "Wi-Fi" else "📶 Wi-Fi", "#0284C7") {
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            },
+            Triple(if (legacy) "Display" else "🖥 Display", "#0D9488") {
+                startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            },
+            Triple(if (legacy) "Files" else "📁 Files", "#4F46E5") {
+                val intent = packageManager.getLaunchIntentForPackage("me.zhanghai.android.files")
+                    ?: packageManager.getLaunchIntentForPackage("com.android.documentsui")
+                    ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
+                runCatching { startActivity(intent) }
+            },
+            Triple(if (legacy) "Sound" else "🔊 Sound", "#7C3AED") {
+                startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+            },
+            Triple(if (legacy) "Name" else "✎ Name", "#0F766E") {
+                showLauncherSettingsDialog()
+            },
+            Triple(if (legacy) "Refresh" else "🔄 Refresh", "#334155") {
+                loadApps()
+                Toast.makeText(this@MainActivity, "Apps refreshed", Toast.LENGTH_SHORT).show()
+            },
+        )
+
+        if (portrait) {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                setPadding(0, 0, 0, dp(8))
+
+                for (chunk in listOf(buttons.subList(0, 4), buttons.subList(4, buttons.size))) {
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            bottomMargin = dp(8)
+                        }
+                    }
+                    chunk.forEachIndexed { idx, (label, color, action) ->
+                        val btn = createActionButton(label, color, action).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                0,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                1f
+                            ).apply {
+                                if (idx < chunk.lastIndex) marginEnd = dp(8)
+                            }
+                        }
+                        row.addView(btn)
+                    }
+                    addView(row)
+                }
+            }
+        }
+
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -384,33 +510,9 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             setPadding(0, 0, 0, dp(10))
-
-            val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP
-            addView(createActionButton(if (legacy) "Settings" else "⚙ Settings", "#2563EB") {
-                startActivity(Intent(Settings.ACTION_SETTINGS))
-            })
-            addView(createActionButton(if (legacy) "Wi-Fi" else "📶 Wi-Fi", "#0284C7") {
-                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-            })
-            addView(createActionButton(if (legacy) "Display" else "🖥 Display", "#0D9488") {
-                startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-            })
-            addView(createActionButton(if (legacy) "Files" else "📁 Files", "#4F46E5") {
-                val intent = packageManager.getLaunchIntentForPackage("me.zhanghai.android.files")
-                    ?: packageManager.getLaunchIntentForPackage("com.android.documentsui")
-                    ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
-                runCatching { startActivity(intent) }
-            })
-            addView(createActionButton(if (legacy) "Sound" else "🔊 Sound", "#7C3AED") {
-                startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
-            })
-            addView(createActionButton(if (legacy) "Name" else "✎ Name", "#0F766E") {
-                showLauncherSettingsDialog()
-            })
-            addView(createActionButton(if (legacy) "Refresh" else "🔄 Refresh", "#334155") {
-                loadApps()
-                Toast.makeText(this@MainActivity, "Apps refreshed", Toast.LENGTH_SHORT).show()
-            })
+            for ((label, color, action) in buttons) {
+                addView(createActionButton(label, color, action))
+            }
         }
     }
 
